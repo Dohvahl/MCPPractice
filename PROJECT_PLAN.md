@@ -29,6 +29,11 @@ Additional competencies:
 - Evaluation: Promptfoo initially; consider Inspect AI if needed
 - Quality tooling: clang-tidy and AddressSanitizer
 
+## Development hosts
+
+- Phase 1: current machine (2 cores, 3.7 GB RAM).
+- Phases 2-3: a larger host (16 GB RAM or more) for TeamCity, Inkscape builds, and clangd indexing.
+
 ## Phase 1: MCP and engineering integrations
 
 ### Learning objectives
@@ -70,6 +75,8 @@ Practice:
 - Retrieving changes through the REST API
 - Reading and posting review comments
 - Understanding labels and permissions
+
+Build-log source: local log files first, behind a small interface. A TeamCity adapter follows at the start of Phase 2.
 
 ### Milestone
 
