@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "cpp-engineering-mcp": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/packages/cpp-engineering-mcp/src/index.ts"],
+      "env": {
+        "BUILD_LOG_DIR": "${workspaceFolder}/packages/cpp-engineering-mcp/sample-build-logs"
+      }
+    }
+  }
+}

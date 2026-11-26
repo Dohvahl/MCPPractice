@@ -1,0 +1,15 @@
+Build started 26/11/2026 10:14:03.
+Project "D:\b\inkscape\build\ALL_BUILD.vcxproj" on node 1 (default targets).
+  Checking Build System
+  Building Custom Rule D:/b/inkscape/src/CMakeLists.txt
+  sp-item.cpp
+  sp-shape.cpp
+  Generating Code...
+  inkscape_base.vcxproj -> D:\b\inkscape\build\lib\inkscape_base.lib
+  Building Custom Rule D:/b/inkscape/src/CMakeLists.txt
+  main.cpp
+sp-shape.obj : error LNK2019: unresolved external symbol "public: void __cdecl SPShape::update_patheffect(bool)" (?update_patheffect@SPShape@@QEAAX_N@Z) referenced in function "public: virtual void __cdecl SPShape::update(class SPCtx *,unsigned int)" [D:\b\inkscape\build\src\inkscape.vcxproj]
+D:\b\inkscape\build\bin\inkscape.exe : fatal error LNK1120: 1 unresolved externals [D:\b\inkscape\build\src\inkscape.vcxproj]
+Build FAILED.
+    0 Warning(s)
+    2 Error(s)

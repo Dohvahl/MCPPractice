@@ -1,0 +1,3 @@
+[410/412] Building CXX object src/CMakeFiles/inkscape_base.dir/ui/widget/canvas.cpp.o
+[411/412] Linking CXX static library lib/libinkscape_base.a
+[412/412] Linking CXX executable bin/inkscape

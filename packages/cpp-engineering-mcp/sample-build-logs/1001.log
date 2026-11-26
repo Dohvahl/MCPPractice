@@ -1,0 +1,20 @@
+-- The C compiler identification is GNU 13.2.0
+-- The CXX compiler identification is GNU 13.2.0
+-- Configuring done (4.1s)
+-- Generating done (0.6s)
+[1/412] Building CXX object src/CMakeFiles/inkscape_base.dir/object/sp-item.cpp.o
+[2/412] Building CXX object src/CMakeFiles/inkscape_base.dir/object/sp-path.cpp.o
+../src/object/sp-path.cpp:88:10: warning: unused variable 'bbox' [-Wunused-variable]
+   88 |     auto bbox = visualBounds();
+      |          ^~~~
+[3/412] Building CXX object src/CMakeFiles/inkscape_base.dir/object/sp-shape.cpp.o
+FAILED: src/CMakeFiles/inkscape_base.dir/object/sp-shape.cpp.o
+/usr/bin/c++ -DHAVE_CONFIG_H -I../src -I. -O2 -g -std=gnu++20 -c ../src/object/sp-shape.cpp
+../src/object/sp-shape.cpp:214:17: error: 'class SPCurve' has no member named 'get_pathvector'; did you mean 'get_pathvector_ref'?
+  214 |     auto pv = c->get_pathvector();
+      |                  ^~~~~~~~~~~~~~
+      |                  get_pathvector_ref
+../src/object/sp-shape.cpp:215:5: error: 'pv' was not declared in this scope
+  215 |     pv.clear();
+      |     ^~
+ninja: build stopped: subcommand failed.

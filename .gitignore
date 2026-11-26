@@ -5,3 +5,4 @@ dist/
 !.env.example
 *.log
 !**/test/fixtures/**/*.log
+!**/sample-build-logs/*.log
