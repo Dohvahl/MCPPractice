@@ -3,6 +3,7 @@ import type { BuildLogSource } from "./build-logs/build-log-source.ts";
 import { registerGetBuildFailure } from "./build-logs/get-build-failure-tool.ts";
 import type { GerritChanges } from "./gerrit/gerrit-client.ts";
 import { registerGetChange } from "./gerrit/get-change-tool.ts";
+import { registerGetReviewComments } from "./gerrit/get-review-comments-tool.ts";
 
 export interface ServerDeps {
   buildLogs: BuildLogSource;
@@ -16,5 +17,6 @@ export function createServer(deps: ServerDeps): McpServer {
   );
   registerGetBuildFailure(server, deps.buildLogs);
   registerGetChange(server, deps.gerrit);
+  registerGetReviewComments(server, deps.gerrit);
   return server;
 }

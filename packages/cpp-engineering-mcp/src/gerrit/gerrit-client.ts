@@ -36,10 +36,66 @@ export type GerritFile = z.infer<typeof gerritFileSchema>;
 /** Read access to Gerrit changes. `GerritClient` is the real implementation. */
 export interface GerritChanges {
   getChange(changeId: string): Promise<GerritChange>;
+  getReview(changeId: string): Promise<GerritReview>;
 }
 
-// Subset of Gerrit's ChangeInfo that we read. Not validated: Gerrit is a
+const reviewCommentSchema = z.object({
+  id: z.string(),
+  file: z
+    .string()
+    .describe("File path; /PATCHSET_LEVEL for change-wide comments, /COMMIT_MSG for the commit message"),
+  line: z.number().int().optional().describe("Absent for file-level and change-wide comments"),
+  author: z.string(),
+  message: z.string(),
+  unresolved: z.boolean(),
+  patchSet: z.number().int(),
+  inReplyTo: z.string().optional().describe("id of the comment this replies to; follow to rebuild threads"),
+  updated: z.string().describe("ISO 8601, UTC"),
+});
+
+const reviewMessageSchema = z.object({
+  id: z.string(),
+  author: z.string().describe("\"Gerrit\" for messages the server generated"),
+  message: z.string().describe("Top-level review message, including vote summaries"),
+  patchSet: z.number().int().optional(),
+  date: z.string().describe("ISO 8601, UTC"),
+});
+
+// Also the MCP output schema.
+export const gerritReviewSchema = z.object({
+  comments: z.array(reviewCommentSchema).describe("Inline and change-wide comments"),
+  messages: z.array(reviewMessageSchema).describe("Change messages, oldest first"),
+});
+
+export type GerritReview = z.infer<typeof gerritReviewSchema>;
+
+// Subsets of Gerrit's REST entities that we read. Not validated: Gerrit is a
 // configured, authenticated service; its text fields are still untrusted.
+interface AccountInfo {
+  _account_id: number;
+  name?: string;
+  username?: string;
+}
+
+interface CommentInfo {
+  id: string;
+  line?: number;
+  message?: string;
+  updated: string;
+  author?: AccountInfo;
+  patch_set: number;
+  unresolved?: boolean;
+  in_reply_to?: string;
+}
+
+interface ChangeMessageInfo {
+  id: string;
+  author?: AccountInfo;
+  date: string;
+  message: string;
+  _revision_number?: number;
+}
+
 interface ChangeInfo {
   project: string;
   branch: string;
@@ -48,7 +104,7 @@ interface ChangeInfo {
   status: GerritChange["status"];
   updated: string;
   _number: number;
-  owner: { name?: string; username?: string; _account_id: number };
+  owner: AccountInfo;
   current_revision: string;
   revisions: Record<
     string,
@@ -93,11 +149,8 @@ export class GerritClient implements GerritChanges {
   }
 
   async getChange(changeId: string): Promise<GerritChange> {
-    if (!CHANGE_ID.test(changeId)) {
-      throw new Error(`Invalid change ID: ${JSON.stringify(changeId)}`);
-    }
     const info = await this.#get<ChangeInfo>(
-      `changes/${encodeURIComponent(changeId)}` +
+      changePath(changeId) +
         "?o=CURRENT_REVISION&o=CURRENT_COMMIT&o=CURRENT_FILES&o=DETAILED_ACCOUNTS",
       `Change ${changeId}`,
     );
@@ -109,8 +162,7 @@ export class GerritClient implements GerritChanges {
       changeId: info.change_id,
       subject: info.subject,
       status: info.status,
-      owner:
-        info.owner.name ?? info.owner.username ?? `account ${info.owner._account_id}`,
+      owner: accountName(info.owner),
       updated: toIsoUtc(info.updated),
       currentRevision: info.current_revision,
       commitMessage: revision?.commit.message ?? "",
@@ -119,6 +171,37 @@ export class GerritClient implements GerritChanges {
         status: FILE_STATUS[file.status ?? ""] ?? "modified",
         linesInserted: file.lines_inserted ?? 0,
         linesDeleted: file.lines_deleted ?? 0,
+      })),
+    };
+  }
+
+  async getReview(changeId: string): Promise<GerritReview> {
+    const path = changePath(changeId);
+    const what = `Change ${changeId}`;
+    const [commentsByFile, messages] = await Promise.all([
+      this.#get<Record<string, CommentInfo[]>>(`${path}/comments`, what),
+      this.#get<ChangeMessageInfo[]>(`${path}/messages`, what),
+    ]);
+    return {
+      comments: Object.entries(commentsByFile).flatMap(([file, comments]) =>
+        comments.map((c) => ({
+          id: c.id,
+          file,
+          ...(c.line !== undefined ? { line: c.line } : {}),
+          author: c.author ? accountName(c.author) : "Gerrit",
+          message: c.message ?? "",
+          unresolved: c.unresolved ?? false,
+          patchSet: c.patch_set,
+          ...(c.in_reply_to !== undefined ? { inReplyTo: c.in_reply_to } : {}),
+          updated: toIsoUtc(c.updated),
+        })),
+      ),
+      messages: messages.map((m) => ({
+        id: m.id,
+        author: m.author ? accountName(m.author) : "Gerrit",
+        message: m.message,
+        ...(m._revision_number !== undefined ? { patchSet: m._revision_number } : {}),
+        date: toIsoUtc(m.date),
       })),
     };
   }
@@ -146,6 +229,18 @@ export class GerritClient implements GerritChanges {
     const text = await response.text();
     return JSON.parse(text.slice(text.indexOf("\n") + 1)) as T;
   }
+}
+
+/** REST path for a change. Validates first so a bad ID never reaches fetch. */
+function changePath(changeId: string): string {
+  if (!CHANGE_ID.test(changeId)) {
+    throw new Error(`Invalid change ID: ${JSON.stringify(changeId)}`);
+  }
+  return `changes/${encodeURIComponent(changeId)}`;
+}
+
+function accountName(account: AccountInfo): string {
+  return account.name ?? account.username ?? `account ${account._account_id}`;
 }
 
 // Gerrit timestamps are UTC as "2026-11-26 18:05:42.123000000".

@@ -6,7 +6,7 @@ import { Client, type ClientOptions } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import type { BuildLogSource } from "../src/build-logs/build-log-source.ts";
-import type { GerritChange, GerritChanges } from "../src/gerrit/gerrit-client.ts";
+import type { GerritChange, GerritChanges, GerritReview } from "../src/gerrit/gerrit-client.ts";
 import { createServer } from "../src/server.ts";
 
 // Two builders, one per layer, so a setting can only be applied where it has
@@ -33,6 +33,7 @@ export class LocalServerBuilder {
   readonly #t: test.TestContext;
   #buildLogs: Record<string, string> = {};
   #gerritChanges: GerritChange[] = [];
+  #gerritReviews: Record<string, GerritReview> = {};
 
   constructor(t: test.TestContext) {
     this.#t = t;
@@ -53,13 +54,22 @@ export class LocalServerBuilder {
     return this;
   }
 
+  /**
+   * Review discussions the fake Gerrit knows, keyed by the exact change ID a
+   * test will pass; unknown IDs fail like a Gerrit 404.
+   */
+  withFakeGerritReviews(reviews: Record<string, GerritReview>): this {
+    this.#gerritReviews = reviews;
+    return this;
+  }
+
   /** Starts the server and returns a connected MCP client. */
   async connect(options?: ClientOptions): Promise<Client> {
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
     const server = createServer({
       buildLogs: inMemoryBuildLogs(this.#buildLogs),
-      gerrit: fakeGerrit(this.#gerritChanges),
+      gerrit: fakeGerrit(this.#gerritChanges, this.#gerritReviews),
     });
     const client = new Client({ name: "test", version: "0.0.0" }, options);
     this.#t.after(async () => {
@@ -148,7 +158,10 @@ function inMemoryBuildLogs(logs: Record<string, string>): BuildLogSource {
   };
 }
 
-function fakeGerrit(changes: GerritChange[]): GerritChanges {
+function fakeGerrit(
+  changes: GerritChange[],
+  reviews: Record<string, GerritReview>,
+): GerritChanges {
   return {
     async getChange(changeId) {
       const change = changes.find((c) =>
@@ -156,6 +169,11 @@ function fakeGerrit(changes: GerritChange[]): GerritChanges {
       );
       if (!change) throw new Error(`Change ${changeId} not found`);
       return change;
+    },
+    async getReview(changeId) {
+      const review = reviews[changeId];
+      if (!review) throw new Error(`Change ${changeId} not found`);
+      return review;
     },
   };
 }

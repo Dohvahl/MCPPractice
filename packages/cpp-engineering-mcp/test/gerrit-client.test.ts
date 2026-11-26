@@ -38,13 +38,15 @@ const changeInfo = {
 
 type Reply = { status: number; body?: unknown };
 
+/** `reply` is one reply for every request, or a function of the request path. */
 async function fakeGerrit(
   t: test.TestContext,
-  reply: Reply,
+  replyTo: Reply | ((path: string) => Reply),
 ): Promise<{ url: string; requests: IncomingMessage[] }> {
   const requests: IncomingMessage[] = [];
   const server = createServer((req, res) => {
     requests.push(req);
+    const reply = typeof replyTo === "function" ? replyTo(req.url ?? "") : replyTo;
     res.writeHead(reply.status, { "Content-Type": "application/json" });
     // Gerrit prefixes every JSON body with this anti-XSSI line.
     res.end(reply.body === undefined ? "" : `)]}'\n${JSON.stringify(reply.body)}`);
@@ -141,4 +143,133 @@ test("rejects a base URL that is not http(s)", () => {
       url,
     );
   }
+});
+
+// Hand-written in the shape of Gerrit 3.14's CommentInfo map and
+// ChangeMessageInfo list.
+const commentsInfo = {
+  "README.md": [
+    {
+      id: "c1",
+      line: 1,
+      message: "Say more than hello.",
+      updated: "2026-11-26 18:10:00.000000000",
+      author: { _account_id: 1000000, name: "Administrator" },
+      patch_set: 1,
+      unresolved: true,
+    },
+    {
+      id: "c2",
+      in_reply_to: "c1",
+      line: 1,
+      message: "Done",
+      updated: "2026-11-26 18:12:00.000000000",
+      author: { _account_id: 1000001, username: "dev" },
+      patch_set: 1,
+    },
+  ],
+  "/PATCHSET_LEVEL": [
+    {
+      id: "c3",
+      message: "Overall looks fine.",
+      updated: "2026-11-26 18:11:00.000000000",
+      author: { _account_id: 1000000, name: "Administrator" },
+      patch_set: 1,
+      unresolved: false,
+    },
+  ],
+};
+const messagesInfo = [
+  {
+    id: "m1",
+    author: { _account_id: 1000000, name: "Administrator" },
+    date: "2026-11-26 18:02:11.000000000",
+    message: "Uploaded patch set 1.",
+    _revision_number: 1,
+  },
+  {
+    id: "m2",
+    date: "2026-11-26 18:03:00.000000000",
+    message: "Change has been successfully merged",
+  },
+];
+
+test("fetches inline comments and review messages for a change", async (t) => {
+  const gerrit = await fakeGerrit(t, (path) =>
+    path.startsWith("/a/changes/sandbox~1/comments")
+      ? { status: 200, body: commentsInfo }
+      : { status: 200, body: messagesInfo },
+  );
+  const client = new GerritClient({ url: gerrit.url, ...credentials });
+
+  const review = await client.getReview("sandbox~1");
+
+  assert.deepEqual(gerrit.requests.map((r) => r.url).sort(), [
+    "/a/changes/sandbox~1/comments",
+    "/a/changes/sandbox~1/messages",
+  ]);
+  assert.deepEqual(review, {
+    comments: [
+      {
+        id: "c1",
+        file: "README.md",
+        line: 1,
+        author: "Administrator",
+        message: "Say more than hello.",
+        unresolved: true,
+        patchSet: 1,
+        updated: "2026-11-26T18:10:00.000Z",
+      },
+      {
+        id: "c2",
+        file: "README.md",
+        line: 1,
+        author: "dev",
+        message: "Done",
+        unresolved: false,
+        patchSet: 1,
+        inReplyTo: "c1",
+        updated: "2026-11-26T18:12:00.000Z",
+      },
+      {
+        id: "c3",
+        file: "/PATCHSET_LEVEL",
+        author: "Administrator",
+        message: "Overall looks fine.",
+        unresolved: false,
+        patchSet: 1,
+        updated: "2026-11-26T18:11:00.000Z",
+      },
+    ],
+    messages: [
+      {
+        id: "m1",
+        author: "Administrator",
+        message: "Uploaded patch set 1.",
+        patchSet: 1,
+        date: "2026-11-26T18:02:11.000Z",
+      },
+      {
+        id: "m2",
+        author: "Gerrit",
+        message: "Change has been successfully merged",
+        date: "2026-11-26T18:03:00.000Z",
+      },
+    ],
+  });
+});
+
+test("reports a missing change when fetching its review", async (t) => {
+  const gerrit = await fakeGerrit(t, { status: 404 });
+  const client = new GerritClient({ url: gerrit.url, ...credentials });
+
+  await assert.rejects(client.getReview("99"), /Change 99 not found/);
+});
+
+test("rejects a malformed change ID when fetching a review", async (t) => {
+  const gerrit = await fakeGerrit(t, { status: 200, body: {} });
+  const client = new GerritClient({ url: gerrit.url, ...credentials });
+
+  await assert.rejects(client.getReview("../projects"), /Invalid change ID/);
+  assert.equal(gerrit.requests.length, 0);
 });
