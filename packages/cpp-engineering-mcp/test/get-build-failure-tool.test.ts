@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { testServer } from "./test-server.ts";
+import { testLocalServer } from "./test-server.ts";
 
 const logs: Record<string, string> = {
   failing: "[1/2] Building a.cpp\nsrc/a.cpp:3:5: error: 'foo' was not declared\n",
@@ -8,7 +8,7 @@ const logs: Record<string, string> = {
 };
 
 test("lists get_build_failure as a read-only tool", async (t) => {
-  const client = await testServer(t).withInMemoryBuildLogs(logs).connect();
+  const client = await testLocalServer(t).withInMemoryBuildLogs(logs).connect();
 
   const { tools } = await client.listTools();
   const tool = tools.find((x) => x.name === "get_build_failure");
@@ -19,7 +19,7 @@ test("lists get_build_failure as a read-only tool", async (t) => {
 });
 
 test("returns the first failure as structured content", async (t) => {
-  const client = await testServer(t).withInMemoryBuildLogs(logs).connect();
+  const client = await testLocalServer(t).withInMemoryBuildLogs(logs).connect();
 
   const result = await client.callTool({
     name: "get_build_failure",
@@ -41,7 +41,7 @@ test("returns the first failure as structured content", async (t) => {
 });
 
 test("returns a null failure for a log with no errors", async (t) => {
-  const client = await testServer(t).withInMemoryBuildLogs(logs).connect();
+  const client = await testLocalServer(t).withInMemoryBuildLogs(logs).connect();
 
   const result = await client.callTool({
     name: "get_build_failure",
@@ -52,7 +52,7 @@ test("returns a null failure for a log with no errors", async (t) => {
 });
 
 test("reports a missing build as a tool error, not a protocol error", async (t) => {
-  const client = await testServer(t).withInMemoryBuildLogs(logs).connect();
+  const client = await testLocalServer(t).withInMemoryBuildLogs(logs).connect();
 
   const result = await client.callTool({
     name: "get_build_failure",

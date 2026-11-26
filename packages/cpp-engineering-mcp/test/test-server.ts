@@ -8,55 +8,41 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import type { BuildLogSource } from "../src/build-logs/build-log-source.ts";
 import { createServer } from "../src/server.ts";
 
-const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
+// Two builders, one per layer, so a setting can only be applied where it has
+// an effect. Each starts from working defaults; tests set only what they
+// care about. Cleanup is registered on the test context.
 
 /**
- * Starts the server for a test with working defaults, so each test states only
- * what it cares about. Cleanup is registered on the test context.
- *
- * Two layers, each with its own settings:
- * - `connect()` runs `createServer` in-process with in-memory dependencies
- *   (`withInMemory*`).
- * - `stdioTransport()` / `spawn()` launch the real `src/index.ts`, configured
- *   through its environment (`withBuildLogDir`, `withoutBuildLogDir`, `withEnv`).
+ * `createServer` in-process with in-memory dependencies. Use for tool
+ * behaviour: fast, no child process, no filesystem or network.
  */
-export function testServer(t: test.TestContext): TestServerBuilder {
-  return new TestServerBuilder(t);
+export function testLocalServer(t: test.TestContext): LocalServerBuilder {
+  return new LocalServerBuilder(t);
 }
 
-export class TestServerBuilder {
+/**
+ * The real `src/index.ts` as a child process, configured through its
+ * environment. Use for startup, configuration, and stdio transport behaviour.
+ */
+export function testDeployedServer(t: test.TestContext): DeployedServerBuilder {
+  return new DeployedServerBuilder(t);
+}
+
+export class LocalServerBuilder {
   readonly #t: test.TestContext;
   #buildLogs: Record<string, string> = {};
-  // Defaults satisfy index.ts's startup checks.
-  #env: NodeJS.ProcessEnv = { ...process.env, BUILD_LOG_DIR: tmpdir() };
 
   constructor(t: test.TestContext) {
     this.#t = t;
   }
 
-  /** `connect()` only: build logs keyed by build ID. */
+  /** Build logs keyed by build ID. Unknown IDs fail like a missing log file. */
   withInMemoryBuildLogs(logs: Record<string, string>): this {
     this.#buildLogs = logs;
     return this;
   }
 
-  /** Spawned server only: sets, or with `undefined` removes, a variable. */
-  withEnv(name: string, value: string | undefined): this {
-    if (value === undefined) delete this.#env[name];
-    else this.#env[name] = value;
-    return this;
-  }
-
-  /** Spawned server only: the directory it reads build logs from. */
-  withBuildLogDir(dir: string): this {
-    return this.withEnv("BUILD_LOG_DIR", dir);
-  }
-
-  /** Spawned server only: starts it with no build log directory configured. */
-  withoutBuildLogDir(): this {
-    return this.withEnv("BUILD_LOG_DIR", undefined);
-  }
-
+  /** Starts the server and returns a connected MCP client. */
   async connect(options?: ClientOptions): Promise<Client> {
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -72,7 +58,40 @@ export class TestServerBuilder {
     await client.connect(clientTransport);
     return client;
   }
+}
 
+const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
+
+export class DeployedServerBuilder {
+  readonly #t: test.TestContext;
+  // Defaults satisfy index.ts's startup checks.
+  #env: NodeJS.ProcessEnv = { ...process.env, BUILD_LOG_DIR: tmpdir() };
+
+  constructor(t: test.TestContext) {
+    this.#t = t;
+  }
+
+  /** The directory the server reads build logs from. */
+  withBuildLogDir(dir: string): this {
+    return this.withEnv("BUILD_LOG_DIR", dir);
+  }
+
+  /** Starts the server with no build log directory configured. */
+  withoutBuildLogDir(): this {
+    return this.withEnv("BUILD_LOG_DIR", undefined);
+  }
+
+  /**
+   * Sets, or with `undefined` removes, any environment variable. Prefer a
+   * named method above; use this only for variables without one.
+   */
+  withEnv(name: string, value: string | undefined): this {
+    if (value === undefined) delete this.#env[name];
+    else this.#env[name] = value;
+    return this;
+  }
+
+  /** A transport that launches the server when an MCP client connects to it. */
   stdioTransport(): StdioClientTransport {
     return new StdioClientTransport({
       command: process.execPath,
@@ -81,6 +100,7 @@ export class TestServerBuilder {
     });
   }
 
+  /** Launches the server now, for raw stdin/stdout/stderr and exit-code checks. */
   spawn(): ChildProcessWithoutNullStreams {
     const child = spawn(process.execPath, [entry], { env: this.#env });
     this.#t.after(() => child.kill());

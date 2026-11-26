@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
-import { type TestServerBuilder, testServer } from "./test-server.ts";
+import { type DeployedServerBuilder, testDeployedServer } from "./test-server.ts";
 
 const options = { timeout: 15_000 };
 
@@ -18,7 +18,7 @@ for (const { mode, era } of [
       { versionNegotiation: { mode } },
     );
     t.after(() => client.close());
-    await client.connect(testServer(t).stdioTransport());
+    await client.connect(testDeployedServer(t).stdioTransport());
 
     assert.equal(client.getProtocolEra(), era);
     assert.equal(client.getServerVersion()?.name, "cpp-engineering-mcp");
@@ -30,7 +30,7 @@ test(
   "writes only JSON-RPC to stdout and exits when stdin closes",
   options,
   async (t) => {
-    const child = testServer(t).spawn();
+    const child = testDeployedServer(t).spawn();
     let stdout = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
     const closed = once(child, "close");
@@ -65,17 +65,17 @@ test(
 for (const { label, configure, error } of [
   {
     label: "unset",
-    configure: (b: TestServerBuilder) => b.withoutBuildLogDir(),
+    configure: (b: DeployedServerBuilder) => b.withoutBuildLogDir(),
     error: /BUILD_LOG_DIR is not set/,
   },
   {
     label: "relative",
-    configure: (b: TestServerBuilder) => b.withBuildLogDir("logs"),
+    configure: (b: DeployedServerBuilder) => b.withBuildLogDir("logs"),
     error: /BUILD_LOG_DIR: Build log directory must be an absolute path/,
   },
 ]) {
   test(`refuses to start when BUILD_LOG_DIR is ${label}`, options, async (t) => {
-    const child = configure(testServer(t)).spawn();
+    const child = configure(testDeployedServer(t)).spawn();
     let stderr = "";
     child.stderr.on("data", (chunk) => (stderr += chunk));
 
