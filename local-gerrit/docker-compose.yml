@@ -1,0 +1,29 @@
+# Local Gerrit for development. Auth is DEVELOPMENT_BECOME_ANY_ACCOUNT (the
+# image default): anyone who can reach the port can act as any user, so ports
+# are bound to localhost only. Never expose this instance.
+name: local-gerrit
+
+services:
+  gerrit:
+    image: gerritcodereview/gerrit:3.14.6
+    environment:
+      CANONICAL_WEB_URL: http://localhost:8081/
+    ports:
+      - "127.0.0.1:8081:8080"   # web UI and REST API (8080 is often taken on the host)
+      - "127.0.0.1:29418:29418" # SSH (git push, gerrit CLI)
+    volumes:
+      - etc:/var/gerrit/etc
+      - git:/var/gerrit/git
+      - db:/var/gerrit/db
+      - index:/var/gerrit/index
+      - cache:/var/gerrit/cache
+    # The JVM sizes its heap from this limit; ample for a single-user instance.
+    mem_limit: 1536m
+    restart: unless-stopped
+
+volumes:
+  etc:
+  git:
+  db:
+  index:
+  cache:
