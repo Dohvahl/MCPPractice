@@ -31,8 +31,8 @@ Additional competencies:
 
 ## Development hosts
 
-- Phase 1: current machine (2 cores, 3.7 GB RAM).
-- Phases 2-3: a larger host (16 GB RAM or more) for TeamCity, Inkscape builds, and clangd indexing.
+- Phase 1 started on a small machine (2 cores, 3.7 GB RAM).
+- Work moved to a 24-core, 32 GB host during Phase 1. It is large enough for TeamCity, Inkscape builds, and clangd indexing.
 
 ## Phase 1: MCP and engineering integrations
 
@@ -81,6 +81,26 @@ Build-log source: local log files first, behind a small interface. A TeamCity ad
 ### Milestone
 
 An MCP server that retrieves real build information and Gerrit change data, registered in an IDE.
+
+### Status: complete (2026-11-26)
+
+All four tools work from VS Code chat: `get_build_failure`, `get_change`, `get_review_comments`, and `search_code`. The Gerrit tools were checked against local Gerrit. The server is registered in `.vscode/mcp.json`.
+
+Decisions and deviations:
+
+- Build logs come from hand-written sample logs in `packages/cpp-engineering-mcp/sample-build-logs/`, not real CI output. The parser has not yet been run on a real Inkscape build log.
+- Local Gerrit 3.14.6 runs from `local-gerrit/docker-compose.yml` on `localhost:8081`, because host port 8080 was taken. It uses development auth, so it is bound to localhost only.
+- Gerrit 3.14 replaced HTTP passwords with HTTP credential tokens. The server reads `GERRIT_URL`, `GERRIT_USER`, and `GERRIT_TOKEN`.
+- Secrets live in a gitignored `.env` loaded with Node's `--env-file`, because Copilot's MCP host does not support `envFile`.
+- `search_code` uses `git grep` over tracked files in `CODE_REPO_DIR`. It is text search only; semantic navigation is Phase 3.
+- Tools set `openWorldHint: false`, because each talks to one configured service. Tool output is still marked as untrusted in each tool's description.
+- The server refuses to start if any configuration is missing or invalid. There are no fallback defaults.
+
+Known gaps:
+
+- Test fixtures for Gerrit responses are hand-written from the REST documentation. Real responses were checked manually through VS Code chat only.
+- Build-log parsing does not handle ANSI colour codes or test-runner failures.
+- An unexpected file-read error message can include the log directory path.
 
 ## Phase 2: Claude Agent SDK
 
