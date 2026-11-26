@@ -1,5 +1,6 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { LocalBuildLogSource } from "./build-logs/local-build-log-source.ts";
+import { GitCodeSearch } from "./code-search/git-code-search.ts";
 import { GerritClient } from "./gerrit/gerrit-client.ts";
 import { createServer } from "./server.ts";
 
@@ -28,6 +29,7 @@ const logDir = requireEnv("BUILD_LOG_DIR");
 const gerritUrl = requireEnv("GERRIT_URL");
 const gerritUser = requireEnv("GERRIT_USER");
 const gerritToken = requireEnv("GERRIT_TOKEN");
+const codeRepoDir = requireEnv("CODE_REPO_DIR");
 
 const buildLogs = construct("BUILD_LOG_DIR", () => new LocalBuildLogSource(logDir));
 const gerrit = construct(
@@ -35,6 +37,8 @@ const gerrit = construct(
   () => new GerritClient({ url: gerritUrl, username: gerritUser, token: gerritToken }),
 );
 
-serveStdio(() => createServer({ buildLogs, gerrit }), {
+const codeSearch = construct("CODE_REPO_DIR", () => new GitCodeSearch(codeRepoDir));
+
+serveStdio(() => createServer({ buildLogs, gerrit, codeSearch }), {
   onerror: (error) => console.error("[MCPPractice]", error.message),
 });

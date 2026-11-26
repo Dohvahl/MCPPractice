@@ -6,6 +6,7 @@ import { Client, type ClientOptions } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import type { BuildLogSource } from "../src/build-logs/build-log-source.ts";
+import type { CodeSearchQuery, CodeSearchResult } from "../src/code-search/git-code-search.ts";
 import type { GerritChange, GerritChanges, GerritReview } from "../src/gerrit/gerrit-client.ts";
 import { createServer } from "../src/server.ts";
 
@@ -34,6 +35,10 @@ export class LocalServerBuilder {
   #buildLogs: Record<string, string> = {};
   #gerritChanges: GerritChange[] = [];
   #gerritReviews: Record<string, GerritReview> = {};
+  #codeSearch: (query: CodeSearchQuery) => CodeSearchResult = () => ({
+    matches: [],
+    truncated: false,
+  });
 
   constructor(t: test.TestContext) {
     this.#t = t;
@@ -63,13 +68,25 @@ export class LocalServerBuilder {
     return this;
   }
 
+  /**
+   * Answers every code search with `respond(query)`; a throw becomes a search
+   * error. Capture the query in `respond` to assert what the tool passed on.
+   * Default: no matches.
+   */
+  withFakeCodeSearch(respond: (query: CodeSearchQuery) => CodeSearchResult): this {
+    this.#codeSearch = respond;
+    return this;
+  }
+
   /** Starts the server and returns a connected MCP client. */
   async connect(options?: ClientOptions): Promise<Client> {
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
+    const respond = this.#codeSearch;
     const server = createServer({
       buildLogs: inMemoryBuildLogs(this.#buildLogs),
       gerrit: fakeGerrit(this.#gerritChanges, this.#gerritReviews),
+      codeSearch: { search: async (query) => respond(query) },
     });
     const client = new Client({ name: "test", version: "0.0.0" }, options);
     this.#t.after(async () => {
@@ -83,17 +100,20 @@ export class LocalServerBuilder {
 }
 
 const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
+const projectRepoDir = fileURLToPath(new URL("../../../", import.meta.url));
 
 export class DeployedServerBuilder {
   readonly #t: test.TestContext;
   // Defaults satisfy index.ts's startup checks. The Gerrit URL points at a
-  // closed port: startup tests never make a request.
+  // closed port: startup tests never make a request. The code repo is this
+  // project's own checkout, which exists wherever the tests run.
   #env: NodeJS.ProcessEnv = {
     ...process.env,
     BUILD_LOG_DIR: tmpdir(),
     GERRIT_URL: "http://127.0.0.1:9/",
     GERRIT_USER: "test",
     GERRIT_TOKEN: "test-token",
+    CODE_REPO_DIR: projectRepoDir,
   };
 
   constructor(t: test.TestContext) {
@@ -118,6 +138,16 @@ export class DeployedServerBuilder {
   /** Starts the server with one of the Gerrit settings missing. */
   withoutGerritVariable(name: "GERRIT_URL" | "GERRIT_USER" | "GERRIT_TOKEN"): this {
     return this.withEnv(name, undefined);
+  }
+
+  /** The git repository the server searches. */
+  withCodeRepoDir(dir: string): this {
+    return this.withEnv("CODE_REPO_DIR", dir);
+  }
+
+  /** Starts the server with no code repository configured. */
+  withoutCodeRepoDir(): this {
+    return this.withEnv("CODE_REPO_DIR", undefined);
   }
 
   /**

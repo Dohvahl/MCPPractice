@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { type DeployedServerBuilder, testDeployedServer } from "./test-server.ts";
@@ -108,4 +109,26 @@ test("refuses to start when GERRIT_URL is not an http(s) URL", options, async (t
 
   assert.equal(code, 1);
   assert.match(stderr, /GERRIT_URL: Gerrit URL must be an http\(s\) URL/);
+});
+
+test("refuses to start when CODE_REPO_DIR is unset", options, async (t) => {
+  const child = testDeployedServer(t).withoutCodeRepoDir().spawn();
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+
+  const [code] = await once(child, "close");
+
+  assert.equal(code, 1);
+  assert.match(stderr, /CODE_REPO_DIR is not set/);
+});
+
+test("refuses to start when CODE_REPO_DIR is not a git repository", options, async (t) => {
+  const child = testDeployedServer(t).withCodeRepoDir(tmpdir()).spawn();
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+
+  const [code] = await once(child, "close");
+
+  assert.equal(code, 1);
+  assert.match(stderr, /CODE_REPO_DIR: Code repository directory is not a git repository/);
 });
