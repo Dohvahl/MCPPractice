@@ -132,3 +132,13 @@ test("reports an unreachable server", async () => {
 
   await assert.rejects(client.getChange("1"), /Cannot reach Gerrit at http:\/\/127\.0\.0\.1:9\//);
 });
+
+test("rejects a base URL that is not http(s)", () => {
+  for (const url of ["localhost:8081", "ftp://gerrit/", ""]) {
+    assert.throws(
+      () => new GerritClient({ url, ...credentials }),
+      /Gerrit URL must be an http\(s\) URL/,
+      url,
+    );
+  }
+});

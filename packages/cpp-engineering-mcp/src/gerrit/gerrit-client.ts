@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 export interface GerritConfig {
   /** Base URL, e.g. http://localhost:8081/ */
   url: string;
@@ -6,26 +8,34 @@ export interface GerritConfig {
   token: string;
 }
 
-export interface GerritChange {
-  number: number;
-  project: string;
-  branch: string;
-  changeId: string;
-  subject: string;
-  status: "NEW" | "MERGED" | "ABANDONED";
-  owner: string;
-  /** ISO 8601, UTC. */
-  updated: string;
-  currentRevision: string;
-  commitMessage: string;
-  files: GerritFile[];
-}
+const gerritFileSchema = z.object({
+  path: z.string(),
+  status: z.enum(["added", "modified", "deleted", "renamed", "copied", "rewritten"]),
+  linesInserted: z.number().int(),
+  linesDeleted: z.number().int(),
+});
 
-export interface GerritFile {
-  path: string;
-  status: "added" | "modified" | "deleted" | "renamed" | "copied" | "rewritten";
-  linesInserted: number;
-  linesDeleted: number;
+// Also the MCP output schema, so the descriptions are written for the model.
+export const gerritChangeSchema = z.object({
+  number: z.number().int().describe("Change number"),
+  project: z.string(),
+  branch: z.string(),
+  changeId: z.string().describe("Change-Id footer value (I + 40 hex)"),
+  subject: z.string(),
+  status: z.enum(["NEW", "MERGED", "ABANDONED"]),
+  owner: z.string(),
+  updated: z.string().describe("ISO 8601, UTC"),
+  currentRevision: z.string().describe("Commit SHA of the current patch set"),
+  commitMessage: z.string(),
+  files: z.array(gerritFileSchema).describe("Files changed in the current patch set"),
+});
+
+export type GerritChange = z.infer<typeof gerritChangeSchema>;
+export type GerritFile = z.infer<typeof gerritFileSchema>;
+
+/** Read access to Gerrit changes. `GerritClient` is the real implementation. */
+export interface GerritChanges {
+  getChange(changeId: string): Promise<GerritChange>;
 }
 
 // Subset of Gerrit's ChangeInfo that we read. Not validated: Gerrit is a
@@ -66,11 +76,16 @@ const FILE_STATUS: Record<string, GerritFile["status"]> = {
 
 const TIMEOUT_MS = 10_000;
 
-export class GerritClient {
+export class GerritClient implements GerritChanges {
   readonly #baseUrl: string;
   readonly #authorization: string;
 
   constructor(config: GerritConfig) {
+    if (!/^https?:\/\/[^/]/.test(config.url)) {
+      throw new Error(
+        `Gerrit URL must be an http(s) URL, got ${JSON.stringify(config.url)}`,
+      );
+    }
     this.#baseUrl = config.url.endsWith("/") ? config.url : `${config.url}/`;
     this.#authorization = `Basic ${Buffer.from(
       `${config.username}:${config.token}`,

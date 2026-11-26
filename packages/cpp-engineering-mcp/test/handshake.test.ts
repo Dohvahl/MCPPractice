@@ -85,3 +85,27 @@ for (const { label, configure, error } of [
     assert.match(stderr, error);
   });
 }
+
+for (const name of ["GERRIT_URL", "GERRIT_USER", "GERRIT_TOKEN"] as const) {
+  test(`refuses to start when ${name} is unset`, options, async (t) => {
+    const child = testDeployedServer(t).withoutGerritVariable(name).spawn();
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+
+    const [code] = await once(child, "close");
+
+    assert.equal(code, 1);
+    assert.match(stderr, new RegExp(`${name} is not set`));
+  });
+}
+
+test("refuses to start when GERRIT_URL is not an http(s) URL", options, async (t) => {
+  const child = testDeployedServer(t).withGerritUrl("localhost:8081").spawn();
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+
+  const [code] = await once(child, "close");
+
+  assert.equal(code, 1);
+  assert.match(stderr, /GERRIT_URL: Gerrit URL must be an http\(s\) URL/);
+});

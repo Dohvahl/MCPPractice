@@ -3,7 +3,10 @@
     "cpp-engineering-mcp": {
       "type": "stdio",
       "command": "node",
-      "args": ["${workspaceFolder}/packages/cpp-engineering-mcp/src/index.ts"],
+      "args": [
+        "--env-file=${workspaceFolder}/packages/cpp-engineering-mcp/.env",
+        "${workspaceFolder}/packages/cpp-engineering-mcp/src/index.ts"
+      ],
       "env": {
         "BUILD_LOG_DIR": "${workspaceFolder}/packages/cpp-engineering-mcp/sample-build-logs"
       }

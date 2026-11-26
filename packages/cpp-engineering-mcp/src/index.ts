@@ -1,5 +1,6 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { LocalBuildLogSource } from "./build-logs/local-build-log-source.ts";
+import { GerritClient } from "./gerrit/gerrit-client.ts";
 import { createServer } from "./server.ts";
 
 // Composition root: picks concrete sources and reads their configuration.
@@ -10,16 +11,30 @@ function exitWithError(message: string): never {
   process.exit(1);
 }
 
-const logDir = process.env.BUILD_LOG_DIR;
-if (!logDir) exitWithError("BUILD_LOG_DIR is not set");
-
-let buildLogs: LocalBuildLogSource;
-try {
-  buildLogs = new LocalBuildLogSource(logDir);
-} catch (error) {
-  exitWithError(`BUILD_LOG_DIR: ${(error as Error).message}`);
+function requireEnv(name: string): string {
+  return process.env[name] || exitWithError(`${name} is not set`);
 }
 
-serveStdio(() => createServer({ buildLogs }), {
+/** Runs a source's constructor, prefixing its validation error with the variable at fault. */
+function construct<T>(variable: string, create: () => T): T {
+  try {
+    return create();
+  } catch (error) {
+    return exitWithError(`${variable}: ${(error as Error).message}`);
+  }
+}
+
+const logDir = requireEnv("BUILD_LOG_DIR");
+const gerritUrl = requireEnv("GERRIT_URL");
+const gerritUser = requireEnv("GERRIT_USER");
+const gerritToken = requireEnv("GERRIT_TOKEN");
+
+const buildLogs = construct("BUILD_LOG_DIR", () => new LocalBuildLogSource(logDir));
+const gerrit = construct(
+  "GERRIT_URL",
+  () => new GerritClient({ url: gerritUrl, username: gerritUser, token: gerritToken }),
+);
+
+serveStdio(() => createServer({ buildLogs, gerrit }), {
   onerror: (error) => console.error("[MCPPractice]", error.message),
 });

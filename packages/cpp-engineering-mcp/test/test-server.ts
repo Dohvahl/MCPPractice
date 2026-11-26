@@ -6,6 +6,7 @@ import { Client, type ClientOptions } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import type { BuildLogSource } from "../src/build-logs/build-log-source.ts";
+import type { GerritChange, GerritChanges } from "../src/gerrit/gerrit-client.ts";
 import { createServer } from "../src/server.ts";
 
 // Two builders, one per layer, so a setting can only be applied where it has
@@ -31,6 +32,7 @@ export function testDeployedServer(t: test.TestContext): DeployedServerBuilder {
 export class LocalServerBuilder {
   readonly #t: test.TestContext;
   #buildLogs: Record<string, string> = {};
+  #gerritChanges: GerritChange[] = [];
 
   constructor(t: test.TestContext) {
     this.#t = t;
@@ -42,12 +44,22 @@ export class LocalServerBuilder {
     return this;
   }
 
+  /**
+   * Changes the fake Gerrit knows. Each is found by number, project~number,
+   * or Change-Id; unknown IDs fail like a Gerrit 404.
+   */
+  withFakeGerritChanges(changes: GerritChange[]): this {
+    this.#gerritChanges = changes;
+    return this;
+  }
+
   /** Starts the server and returns a connected MCP client. */
   async connect(options?: ClientOptions): Promise<Client> {
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
     const server = createServer({
       buildLogs: inMemoryBuildLogs(this.#buildLogs),
+      gerrit: fakeGerrit(this.#gerritChanges),
     });
     const client = new Client({ name: "test", version: "0.0.0" }, options);
     this.#t.after(async () => {
@@ -64,8 +76,15 @@ const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 
 export class DeployedServerBuilder {
   readonly #t: test.TestContext;
-  // Defaults satisfy index.ts's startup checks.
-  #env: NodeJS.ProcessEnv = { ...process.env, BUILD_LOG_DIR: tmpdir() };
+  // Defaults satisfy index.ts's startup checks. The Gerrit URL points at a
+  // closed port: startup tests never make a request.
+  #env: NodeJS.ProcessEnv = {
+    ...process.env,
+    BUILD_LOG_DIR: tmpdir(),
+    GERRIT_URL: "http://127.0.0.1:9/",
+    GERRIT_USER: "test",
+    GERRIT_TOKEN: "test-token",
+  };
 
   constructor(t: test.TestContext) {
     this.#t = t;
@@ -79,6 +98,16 @@ export class DeployedServerBuilder {
   /** Starts the server with no build log directory configured. */
   withoutBuildLogDir(): this {
     return this.withEnv("BUILD_LOG_DIR", undefined);
+  }
+
+  /** The Gerrit base URL the server connects to. */
+  withGerritUrl(url: string): this {
+    return this.withEnv("GERRIT_URL", url);
+  }
+
+  /** Starts the server with one of the Gerrit settings missing. */
+  withoutGerritVariable(name: "GERRIT_URL" | "GERRIT_USER" | "GERRIT_TOKEN"): this {
+    return this.withEnv(name, undefined);
   }
 
   /**
@@ -115,6 +144,18 @@ function inMemoryBuildLogs(logs: Record<string, string>): BuildLogSource {
       if (log === undefined)
         throw new Error(`No build log for build ${buildId}`);
       return log;
+    },
+  };
+}
+
+function fakeGerrit(changes: GerritChange[]): GerritChanges {
+  return {
+    async getChange(changeId) {
+      const change = changes.find((c) =>
+        [String(c.number), `${c.project}~${c.number}`, c.changeId].includes(changeId),
+      );
+      if (!change) throw new Error(`Change ${changeId} not found`);
+      return change;
     },
   };
 }
