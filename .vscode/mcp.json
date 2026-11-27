@@ -9,7 +9,7 @@
       ],
       "env": {
         "BUILD_LOG_DIR": "${workspaceFolder}/packages/cpp-engineering-mcp/sample-build-logs",
-        "CODE_REPO_DIR": "${workspaceFolder}"
+        "CODE_REPO_DIR": "${workspaceFolder}/../inkscape"
       }
     }
   }
