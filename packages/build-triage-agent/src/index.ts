@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { missingTools, triageOptions, triagePrompt } from "./triage-options.ts";
 
-// CLI: node --env-file=.env src/index.ts --build <id> [--change <id>]
+// CLI: node --env-file=.env src/index.ts --build <id> [--change <id> [--post]]
 // The report goes to stdout; progress and cost go to stderr.
 
 function exitWithError(message: string): never {
@@ -16,24 +16,27 @@ function requireEnv(name: string): string {
 }
 
 const { values } = parseArgs({
-  options: { build: { type: "string" }, change: { type: "string" } },
+  options: { build: { type: "string" }, change: { type: "string" }, post: { type: "boolean" } },
 });
-const buildId = values.build ?? exitWithError("Usage: --build <id> [--change <id>]");
+const buildId = values.build ?? exitWithError("Usage: --build <id> [--change <id> [--post]]");
+if (values.post && !values.change) exitWithError("--post needs --change");
 
 requireEnv("ANTHROPIC_API_KEY");
 const options = triageOptions({
   mcpServerDir: fileURLToPath(new URL("../../cpp-engineering-mcp", import.meta.url)),
   buildLogDir: requireEnv("BUILD_LOG_DIR"),
   codeRepoDir: requireEnv("CODE_REPO_DIR"),
+  postTo: values.post ? values.change : undefined,
 });
+const prompt = triagePrompt(buildId, values.change, values.post);
 
-for await (const message of query({ prompt: triagePrompt(buildId, values.change), options })) {
+for await (const message of query({ prompt, options })) {
   if (message.type === "system" && message.subtype === "init") {
     const failed = message.mcp_servers.filter((s) => s.status !== "connected");
     if (failed.length > 0) {
       exitWithError(`MCP server not connected: ${failed.map((s) => `${s.name} (${s.status})`).join(", ")}`);
     }
-    const missing = missingTools(message.tools);
+    const missing = missingTools(options, message.tools);
     if (missing.length > 0) {
       exitWithError(`Allowed tools not provided by the MCP server: ${missing.join(", ")}`);
     }
@@ -44,6 +47,9 @@ for await (const message of query({ prompt: triagePrompt(buildId, values.change)
       }
     }
   } else if (message.type === "result") {
+    for (const denial of message.permission_denials) {
+      console.error(`[denied] ${JSON.stringify(denial)}`);
+    }
     const cost = `${message.num_turns} turns, ${(message.duration_ms / 1000).toFixed(1)}s, ~$${message.total_cost_usd.toFixed(4)}`;
     if (message.subtype === "success") {
       console.log(message.result);

@@ -35,6 +35,7 @@ export class LocalServerBuilder {
   #buildLogs: Record<string, string> = {};
   #gerritChanges: GerritChange[] = [];
   #gerritReviews: Record<string, GerritReview> = {};
+  #postedComments: PostedComment[] = [];
   #codeSearch: (query: CodeSearchQuery) => CodeSearchResult = () => ({
     matches: [],
     truncated: false,
@@ -69,6 +70,16 @@ export class LocalServerBuilder {
   }
 
   /**
+   * Records every review comment the fake Gerrit accepts by pushing it onto
+   * `posted`, for the test to assert on. Posting to a change not given to
+   * `withFakeGerritChanges` fails like a Gerrit 404.
+   */
+  collectGerritCommentsInto(posted: PostedComment[]): this {
+    this.#postedComments = posted;
+    return this;
+  }
+
+  /**
    * Answers every code search with `respond(query)`; a throw becomes a search
    * error. Capture the query in `respond` to assert what the tool passed on.
    * Default: no matches.
@@ -85,7 +96,7 @@ export class LocalServerBuilder {
     const respond = this.#codeSearch;
     const server = createServer({
       buildLogs: inMemoryBuildLogs(this.#buildLogs),
-      gerrit: fakeGerrit(this.#gerritChanges, this.#gerritReviews),
+      gerrit: fakeGerrit(this.#gerritChanges, this.#gerritReviews, this.#postedComments),
       codeSearch: { search: async (query) => respond(query) },
     });
     const client = new Client({ name: "test", version: "0.0.0" }, options);
@@ -188,17 +199,30 @@ function inMemoryBuildLogs(logs: Record<string, string>): BuildLogSource {
   };
 }
 
+export interface PostedComment {
+  changeId: string;
+  message: string;
+}
+
 function fakeGerrit(
   changes: GerritChange[],
   reviews: Record<string, GerritReview>,
+  posted: PostedComment[],
 ): GerritChanges {
+  const findChange = (changeId: string) => {
+    const change = changes.find((c) =>
+      [String(c.number), `${c.project}~${c.number}`, c.changeId].includes(changeId),
+    );
+    if (!change) throw new Error(`Change ${changeId} not found`);
+    return change;
+  };
   return {
     async getChange(changeId) {
-      const change = changes.find((c) =>
-        [String(c.number), `${c.project}~${c.number}`, c.changeId].includes(changeId),
-      );
-      if (!change) throw new Error(`Change ${changeId} not found`);
-      return change;
+      return findChange(changeId);
+    },
+    async postReviewComment(changeId, message) {
+      findChange(changeId);
+      posted.push({ changeId, message });
     },
     async getReview(changeId) {
       const review = reviews[changeId];

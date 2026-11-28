@@ -6,6 +6,7 @@ import { registerSearchCode } from "./code-search/search-code-tool.ts";
 import type { GerritChanges } from "./gerrit/gerrit-client.ts";
 import { registerGetChange } from "./gerrit/get-change-tool.ts";
 import { registerGetReviewComments } from "./gerrit/get-review-comments-tool.ts";
+import { registerPostReviewComment } from "./gerrit/post-review-comment-tool.ts";
 
 export interface ServerDeps {
   buildLogs: BuildLogSource;
@@ -21,6 +22,7 @@ export function createServer(deps: ServerDeps): McpServer {
   registerGetBuildFailure(server, deps.buildLogs);
   registerGetChange(server, deps.gerrit);
   registerGetReviewComments(server, deps.gerrit);
+  registerPostReviewComment(server, deps.gerrit);
   registerSearchCode(server, deps.codeSearch);
   return server;
 }
